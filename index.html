@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dashboard Provinsi Aceh</title>
+    
+    <!-- Tailwind CSS untuk Styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Leaflet CSS untuk Peta -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
+    
+    <!-- Chart.js untuk Grafik -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+    <style>
+        /* Mengatur tinggi peta */
+        #map {
+            height: 400px;
+            width: 100%;
+            border-radius: 0.5rem;
+            z-index: 10;
+        }
+        .chart-container {
+            position: relative;
+            height: 400px;
+            width: 100%;
+        }
+    </style>
+</head>
+<body class="bg-slate-50 p-4 md:p-8 font-sans">
+
+    <div class="max-w-7xl mx-auto space-y-6">
+        
+        <!-- Header -->
+        <header class="bg-white rounded-xl shadow-sm p-6 text-center">
+            <h1 class="text-3xl font-bold text-slate-800">Dashboard Provinsi Aceh</h1>
+            <p class="text-slate-500 mt-2">Peta Interaktif Kabupaten/Kota & Data Penduduk Miskin Ekstrem</p>
+        </header>
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            
+            <!-- BAGIAN 1: PETA -->
+            <div class="bg-white rounded-xl shadow-sm p-6 flex flex-col">
+                <h2 class="text-xl font-semibold text-slate-700 mb-4 flex items-center">
+                    <svg class="w-6 h-6 mr-2 text-blue-500" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7"></path></svg>
+                    Peta Wilayah Aceh
+                </h2>
+                
+                <div class="mb-4">
+                    <label for="kabupatenSelect" class="block text-sm font-medium text-slate-700 mb-2">Pilih Kabupaten/Kota:</label>
+                    <select id="kabupatenSelect" class="w-full border border-slate-300 text-slate-900 text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 block p-2.5 bg-slate-50">
+                        <option value="">-- Tampilkan Seluruh Aceh --</option>
+                        <!-- Opsi akan diisi melalui JavaScript -->
+                    </select>
+                </div>
+                
+                <!-- Kontainer Peta -->
+                <div id="map" class="border border-slate-200"></div>
+                
+                <div id="mapLoading" class="hidden mt-2 text-sm text-blue-600 animate-pulse">
+                    Mencari koordinat lokasi...
+                </div>
+            </div>
+
+            <!-- BAGIAN 2: GRAFIK -->
+            <div class="bg-white rounded-xl shadow-sm p-6 flex flex-col">
+                <h2 class="text-xl font-semibold text-slate-700 mb-4 flex items-center">
+                    <svg class="w-6 h-6 mr-2 text-emerald-500" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"></path></svg>
+                    Data Penduduk Miskin Ekstrem
+                </h2>
+                
+                <div id="chartStatus" class="text-sm text-slate-500 mb-2">Memuat data dari API Aceh...</div>
+                
+                <div class="chart-container flex-grow">
+                    <canvas id="kemiskinanChart"></canvas>
+                </div>
+            </div>
+            
+        </div>
+    </div>
+
+    <!-- Leaflet JS untuk Peta -->
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+    
+    <script>
+        // ==========================================
+        // BAGIAN 1: LOGIKA PETA (Leaflet & Nominatim)
+        // ==========================================
+
+        // Daftar 23 Kabupaten/Kota di Aceh
+        const daftarKabupatenKota = [
+            "Kabupaten Aceh Barat", "Kabupaten Aceh Barat Daya", "Kabupaten Aceh Besar", 
+            "Kabupaten Aceh Jaya", "Kabupaten Aceh Selatan", "Kabupaten Aceh Singkil", 
+            "Kabupaten Aceh Tamiang", "Kabupaten Aceh Tengah", "Kabupaten Aceh Tenggara", 
+            "Kabupaten Aceh Timur", "Kabupaten Aceh Utara", "Kabupaten Bener Meriah", 
+            "Kabupaten Bireuen", "Kabupaten Gayo Lues", "Kabupaten Nagan Raya", 
+            "Kabupaten Pidie", "Kabupaten Pidie Jaya", "Kabupaten Simeulue", 
+            "Kota Banda Aceh", "Kota Langsa", "Kota Lhokseumawe", 
+            "Kota Sabang", "Kota Subulussalam"
+        ];
+
+        // Inisialisasi Peta (Center default: Provinsi Aceh)
+        const map = L.map('map').setView([4.6951, 96.7494], 7);
+        
+        // Tambahkan layer OpenStreetMap
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            maxZoom: 19,
+            attribution: '© OpenStreetMap contributors'
+        }).addTo(map);
+
+        let currentMarker = null;
+
+        // Populate Dropdown
+        const selectEl = document.getElementById('kabupatenSelect');
+        daftarKabupatenKota.forEach(kab => {
+            const option = document.createElement('option');
+            option.value = kab;
+            option.textContent = kab;
+            selectEl.appendChild(option);
+        });
+
+        // Event Listener ketika dropdown berubah
+        selectEl.addEventListener('change', async function() {
+            const namaLokasi = this.value;
+            const loadingText = document.getElementById('mapLoading');
+            
+            if (!namaLokasi) {
+                // Kembali ke view Aceh keseluruhan
+                map.flyTo([4.6951, 96.7494], 7);
+                if(currentMarker) {
+                    map.removeLayer(currentMarker);
+                    currentMarker = null;
+                }
+                return;
+            }
+
+            loadingText.classList.remove('hidden');
+
+            try {
+                // Fetch data dari Nominatim OpenStreetMap
+                const url = `https://nominatim.openstreetmap.org/search?format=json&q=indonesia,aceh,${encodeURIComponent(namaLokasi)}`;
+                const response = await fetch(url);
+                const data = await response.json();
+
+                if (data && data.length > 0) {
+                    const lat = parseFloat(data[0].lat);
+                    const lon = parseFloat(data[0].lon);
+
+                    // Peta Terbang (Fly/Zoom) ke Kabupaten/Kota
+                    map.flyTo([lat, lon], 10, {
+                        animate: true,
+                        duration: 1.5 // detik
+                    });
+
+                    // Hapus marker lama jika ada
+                    if (currentMarker) {
+                        map.removeLayer(currentMarker);
+                    }
+
+                    // Tambahkan marker baru
+                    currentMarker = L.marker([lat, lon]).addTo(map)
+                        .bindPopup(`<b>${namaLokasi}</b><br>Lat: ${lat.toFixed(4)}, Lon: ${lon.toFixed(4)}`)
+                        .openPopup();
+                } else {
+                    alert(`Koordinat untuk ${namaLokasi} tidak ditemukan di OpenStreetMap.`);
+                }
+            } catch (error) {
+                console.error("Error fetching koordinat:", error);
+                alert("Terjadi kesalahan saat mengambil data koordinat.");
+            } finally {
+                loadingText.classList.add('hidden');
+            }
+        });
+
+
+        // ==========================================
+        // BAGIAN 2: LOGIKA GRAFIK (Chart.js & Data API)
+        // ==========================================
+
+        async function fetchAndRenderChart() {
+            const statusEl = document.getElementById('chartStatus');
+            const apiUrl = 'https://data.acehprov.go.id/api/3/action/datastore_search?resource_id=c82cb544-9dd8-40ea-82dc-d11114f91c32';
+
+            try {
+                const response = await fetch(apiUrl);
+                if (!response.ok) throw new Error('Gagal mengambil data dari API');
+                
+                const json = await response.json();
+                
+                if (json.success && json.result.records) {
+                    const records = json.result.records;
+                    
+                    // Ekstraksi data dinamis (Mencari kolom yang merepresentasikan wilayah dan nilai jumlah)
+                    // Asumsi struktur data standar CKAN portal Aceh
+                    let labelKey = null;
+                    let valueKey = null;
+
+                    if (records.length > 0) {
+                        const keys = Object.keys(records[0]);
+                        // Cari key untuk label (kabupaten/kota/nama_daerah)
+                        labelKey = keys.find(k => /kabupaten|kota|wilayah|nama/i.test(k));
+                        // Cari key untuk value/data numerik (jumlah/nilai/jiwa/penduduk)
+                        valueKey = keys.find(k => /jumlah|jiwa|miskin|ekstrem|nilai/i.test(k));
+                        
+                        // Fallback jika tidak ketemu pola namanya
+                        if(!labelKey) labelKey = keys[1]; // Index 1 biasa kolom nama, 0 adalah _id
+                        if(!valueKey) valueKey = keys[2]; 
+                    }
+
+                    if (records.length === 0) {
+                        statusEl.innerText = "Data tidak tersedia di API.";
+                        return;
+                    }
+
+                    const labels = [];
+                    const dataValues = [];
+
+                    records.forEach(row => {
+                        labels.push(row[labelKey] || 'Tidak diketahui');
+                        // Parse int agar format grafiknya tepat
+                        let val = String(row[valueKey]).replace(/[^0-9.-]+/g,"");
+                        dataValues.push(parseFloat(val) || 0);
+                    });
+
+                    statusEl.innerText = `Menampilkan ${records.length} data wilayah.`;
+                    renderChart(labels, dataValues);
+
+                } else {
+                    statusEl.innerText = "Format data API tidak sesuai.";
+                }
+
+            } catch (error) {
+                console.error("Error fetching chart data:", error);
+                statusEl.innerHTML = `<span class="text-red-500">Gagal memuat data grafik. Kemungkinan masalah koneksi atau pembatasan akses API (CORS).</span>`;
+            }
+        }
+
+        let kemiskinanChart;
+
+        function renderChart(labels, data) {
+            const ctx = document.getElementById('kemiskinanChart').getContext('2d');
+            
+            // Hancurkan instance chart lama jika sudah ada
+            if (kemiskinanChart) {
+                kemiskinanChart.destroy();
+            }
+
+            kemiskinanChart = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        label: 'Jumlah Penduduk Miskin Ekstrem (Jiwa)',
+                        data: data,
+                        backgroundColor: 'rgba(16, 185, 129, 0.7)', // Emerald 500
+                        borderColor: 'rgb(16, 185, 129)',
+                        borderWidth: 1,
+                        borderRadius: 4
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: {
+                            position: 'top',
+                        },
+                        tooltip: {
+                            callbacks: {
+                                label: function(context) {
+                                    let label = context.dataset.label || '';
+                                    if (label) {
+                                        label += ': ';
+                                    }
+                                    if (context.parsed.y !== null) {
+                                        // Format angka menggunakan pemisah ribuan
+                                        label += new Intl.NumberFormat('id-ID').format(context.parsed.y);
+                                    }
+                                    return label;
+                                }
+                            }
+                        }
+                    },
+                    scales: {
+                        y: {
+                            beginAtZero: true,
+                            ticks: {
+                                callback: function(value) {
+                                    return new Intl.NumberFormat('id-ID').format(value);
+                                }
+                            }
+                        },
+                        x: {
+                            ticks: {
+                                maxRotation: 90,
+                                minRotation: 45
+                            }
+                        }
+                    }
+                }
+            });
+        }
+
+        // Jalankan fetch data grafik saat halaman dimuat
+        document.addEventListener('DOMContentLoaded', fetchAndRenderChart);
+
+    </script>
+</body>
+</html>
